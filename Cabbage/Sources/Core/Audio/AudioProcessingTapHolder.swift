@@ -23,12 +23,11 @@ public class AudioProcessingTapHolder: NSObject, NSCopying {
             prepare: tapPrepare,
             unprepare: tapUnprepare,
             process: tapProcess)
-        var tap: Unmanaged<MTAudioProcessingTap>?
-        let err = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+        let (err, tap) = createAudioProcessingTap(MTAudioProcessingTapCreate, callbacks: &callbacks)
         if err != noErr {
             Log.error("error: failed to create audioProcessingTap")
         }
-        self.tap = tap?.takeRetainedValue()
+        self.tap = tap
         
     }
     
@@ -79,4 +78,25 @@ public class AudioProcessingTapHolder: NSObject, NSCopying {
         holder.audioProcessingChain = audioProcessingChain.copy() as! AudioProcessingChain
         return holder
     }
+}
+
+// New SDKs import the retained out parameter as managed; older SDKs import
+// it as Unmanaged. Match the SDK's function signature rather than guessing
+// from the Swift language version, which can differ from the SDK version.
+private func createAudioProcessingTap(
+    _ create: (CFAllocator?, UnsafePointer<MTAudioProcessingTapCallbacks>, MTAudioProcessingTapCreationFlags, UnsafeMutablePointer<MTAudioProcessingTap?>) -> OSStatus,
+    callbacks: inout MTAudioProcessingTapCallbacks
+) -> (OSStatus, MTAudioProcessingTap?) {
+    var tap: MTAudioProcessingTap?
+    let status = create(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+    return (status, tap)
+}
+
+private func createAudioProcessingTap(
+    _ create: (CFAllocator?, UnsafePointer<MTAudioProcessingTapCallbacks>, MTAudioProcessingTapCreationFlags, UnsafeMutablePointer<Unmanaged<MTAudioProcessingTap>?>) -> OSStatus,
+    callbacks: inout MTAudioProcessingTapCallbacks
+) -> (OSStatus, MTAudioProcessingTap?) {
+    var tap: Unmanaged<MTAudioProcessingTap>?
+    let status = create(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+    return (status, tap?.takeRetainedValue())
 }
